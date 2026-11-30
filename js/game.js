@@ -930,6 +930,7 @@ G.Flow = {
     G.UI.initChrome();
     G.LoginUI.init(); G.VocationUI.init(); G.MenuUI.init();
     G.GoalsUI.init(); G.ProfileUI.init(); G.SettingsUI.init(); G.OutfitUI && G.OutfitUI.init();
+    G.CreatureDevOverrides && G.CreatureDevOverrides.init();
     G.CreatureDevEditor && G.CreatureDevEditor.init(); G.NewsUI.init(); G.Updater.init();
     // Tu nombre arriba a la derecha abre tu perfil.
     document.getElementById('user-pill').onclick = () => G.GoalsUI.open('profile');

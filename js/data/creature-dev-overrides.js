@@ -1,5 +1,6 @@
-/* ============ creature-dev-overrides.js — overrides de criatura (?dev) ============
- * Persistencia local; no entra en partidas publicadas sin ?dev.
+/* ============ creature-dev-overrides.js — overrides de criatura (Creature lab) ============
+ * Guardado en localStorage; se aplican en dev.html e index.html (con o sin ?dev).
+ * Editar solo desde el lab (?dev).
  */
 G.CreatureDevOverrides = (() => {
   const LS = 'ts.creatureDevOverrides';
@@ -46,7 +47,7 @@ G.CreatureDevOverrides = (() => {
 
   function load() {
     overrides = Object.create(null);
-    if (!devOn() || !storageOk()) return;
+    if (!storageOk()) return;
     try {
       const j = JSON.parse(localStorage.getItem(LS) || 'null');
       if (j && typeof j === 'object') overrides = j;
@@ -54,7 +55,7 @@ G.CreatureDevOverrides = (() => {
   }
 
   function saveStore() {
-    if (!devOn() || !storageOk()) return;
+    if (!storageOk()) return;
     try { localStorage.setItem(LS, JSON.stringify(overrides)); } catch { /* ignore */ }
   }
 
@@ -70,8 +71,25 @@ G.CreatureDevOverrides = (() => {
     if (c.legacyId != null && G.CREATURE_BY_LEGACY) G.CREATURE_BY_LEGACY[c.legacyId] = c;
   }
 
+  function applyPublished() {
+    const pub = G.CREATURE_LAB_PUBLISHED && G.CREATURE_LAB_PUBLISHED.creatureOverrides;
+    if (!pub || typeof pub !== 'object') return;
+    captureBaseline();
+    for (const id of Object.keys(pub)) {
+      const patch = pub[id];
+      if (!patch) continue;
+      const c = G.CREATURE_BY_ID && G.CREATURE_BY_ID[id];
+      if (!c) continue;
+      for (const k of SNAP_KEYS) {
+        if (patch[k] === undefined) continue;
+        if (Array.isArray(patch[k])) c[k] = patch[k].slice();
+        else c[k] = patch[k];
+      }
+      if (c.legacyId != null && G.CREATURE_BY_LEGACY) G.CREATURE_BY_LEGACY[c.legacyId] = c;
+    }
+  }
+
   function applyAll() {
-    if (!devOn()) return;
     captureBaseline();
     for (const id of Object.keys(overrides)) applyOne(id);
   }
@@ -79,8 +97,8 @@ G.CreatureDevOverrides = (() => {
   function init() {
     if (ready) return;
     ready = true;
-    if (!devOn()) return;
     captureBaseline();
+    applyPublished();
     load();
     applyAll();
   }

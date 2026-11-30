@@ -2,6 +2,16 @@
  *   new  · chg  · fix  — cada línea [es, en]
  */
 G.CHANGELOG = [
+  { d: '2026-11-29', title: ['Sprites', 'Sprites'], chg: [
+    ['Creature lab publicado: 137 tuning por lookType en repo y 67 overrides de gameplay para todos los jugadores.',
+     'Published Creature lab: 137 per-lookType tunings in repo and 67 gameplay overrides for all players.'],
+  ] },
+  { d: '2026-11-29', title: ['Herramientas', 'Tools'], chg: [
+    ['Creature lab: ajustes de sprite y gameplay guardados en localStorage se aplican también en index.html sin ?dev.',
+     'Creature lab: sprite and gameplay tweaks saved to localStorage now apply on index.html without ?dev too.'],
+    ['Export publicable: creature-lab-export.json + node tools/publish_creature_lab.mjs.',
+     'Publishable export: creature-lab-export.json + node tools/publish_creature_lab.mjs.'],
+  ] },
   { d: '2026-11-23', title: ['Bestiario', 'Bestiary'], chg: [
     ['Retiradas del juego 7 criaturas sin walk animado fiable (Hero, Gargoyle, infernoids, Pirate Gunner, Toad): roster, bestiario, sprites y mapa.',
      'Removed 7 creatures without reliable walk animation (Hero, Gargoyle, infernoids, Pirate Gunner, Toad): roster, bestiary, sprites and map.'],

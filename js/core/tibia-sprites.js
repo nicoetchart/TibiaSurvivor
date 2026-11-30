@@ -95,11 +95,11 @@ G.TibiaSprites = (() => {
     } catch { return false; }
   }
 
-  /** Base del tuning file + parche dev (localStorage) + override en memoria. */
+  /** Base del tuning file + parche Creature lab (localStorage) + override en memoria. */
   function tuningRoot() {
     const base = Object.assign({}, G.TIBIA_SPRITE_TUNING || {});
     if (livePatch) Object.assign(base, livePatch);
-    if (queryDev() && devStorageOk()) {
+    if (devStorageOk()) {
       try {
         const j = JSON.parse(localStorage.getItem(LS_TUNING) || 'null');
         if (j && typeof j === 'object') Object.assign(base, j);
@@ -768,7 +768,7 @@ G.TibiaSprites = (() => {
   }
 
   function persistTuningStore(store) {
-    if (!queryDev() || !devStorageOk()) return;
+    if (!devStorageOk()) return;
     try { localStorage.setItem(LS_TUNING, JSON.stringify(store)); } catch { /* ignore */ }
   }
 

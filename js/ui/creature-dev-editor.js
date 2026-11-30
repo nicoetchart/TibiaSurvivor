@@ -623,7 +623,7 @@ G.CreatureDevEditor = (() => {
       damageTypes: dmg.length ? dmg : ['physical']
     };
     G.CreatureDevOverrides.setOverride(creatureId, patch);
-    G.UI.toast('Datos de criatura guardados (local)', 1.8);
+    G.UI.toast('Criatura guardada (aplica en index y dev)', 1.8);
   }
 
   function selectCreature(id) {
@@ -650,19 +650,41 @@ G.CreatureDevEditor = (() => {
     });
   }
 
-  function exportAll() {
+  function exportPayload() {
     const tuning = G.TibiaSprites && G.TibiaSprites.tuningStoreFromRoot();
-    const creaturesOut = G.CreatureDevOverrides ? G.CreatureDevOverrides.exportOverrides() : '{}';
+    const creatureOverrides = G.CreatureDevOverrides
+      ? JSON.parse(G.CreatureDevOverrides.exportOverrides() || '{}')
+      : {};
+    return {
+      byLookType: tuning && tuning.byLookType ? tuning.byLookType : {},
+      creatureOverrides
+    };
+  }
+
+  function downloadJson(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportAll() {
+    const payload = exportPayload();
     const msg = [
-      '--- Copia byLookType a js/data/tibia-sprite-tuning.js ---',
-      JSON.stringify(tuning && tuning.byLookType ? tuning.byLookType : {}, null, 2),
-      '--- Overrides criatura (ts.creatureDevOverrides / pegar en datos) ---',
-      creaturesOut
+      '--- Publicar: node tools/publish_creature_lab.mjs tools/creature-lab-export.json ---',
+      '--- byLookType (tibia-sprite-tuning.js) ---',
+      JSON.stringify(payload.byLookType, null, 2),
+      '--- creatureOverrides (creature-lab-published.js) ---',
+      JSON.stringify(payload.creatureOverrides, null, 2)
     ].join('\n');
     console.log(msg);
     const ta = $('cdev-export');
     if (ta) ta.value = msg;
-    G.UI.toast('Export en consola y cuadro de abajo', 2.5);
+    downloadJson('creature-lab-export.json', payload);
+    G.UI.toast('Descarga creature-lab-export.json + texto abajo', 2.5);
   }
 
   function resetSprite() {
@@ -824,7 +846,7 @@ G.CreatureDevEditor = (() => {
     }
     $('cdev-save-sprite').onclick = () => {
       writeSpriteFromUi(collectSpriteUi());
-      G.UI.toast('Sprite guardado (localStorage)', 2);
+      G.UI.toast('Sprite guardado (aplica en index y dev)', 2);
     };
     $('cdev-reset-sprite').onclick = resetSprite;
     $('cdev-save-game').onclick = saveGameplayFromUi;
