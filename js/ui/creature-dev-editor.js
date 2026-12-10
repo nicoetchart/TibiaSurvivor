@@ -11,6 +11,11 @@ G.CreatureDevEditor = (() => {
     { col: 2, label: 'S', pair: 'SW' },
     { col: 3, label: 'E', pair: 'SE' }
   ];
+
+  const PLAYER_OUTFITS = [
+    128, 129, 132, 133, 137, 134, 136, 143
+  ];
+
   const GAME_BEHAVIORS = [
     'chase', 'runner', 'jumper', 'ranged', 'fan', 'beamer', 'zoner',
     'healer', 'summoner', 'bomber', 'tank', 'thief', 'charger', 'shielder'
@@ -28,6 +33,9 @@ G.CreatureDevEditor = (() => {
   /** @type {{ cv: HTMLCanvasElement, anim: string, startCx: number, startCy: number, baseFootDx: number, baseFootDy: number, k: number, pointerId: number } | null} */
   let spriteDrag = null;
   let root = null;
+
+  let playerOutfitType = null;
+  let isPlayerMode = false;
 
   function dir8ForPreview() {
     return [4, 2, 0, 6][previewCol4];
@@ -63,6 +71,102 @@ G.CreatureDevEditor = (() => {
 
   function defaultSpritePatch() {
     return { scaleMul: 1, footDx: 0, footDy: 0, shadowRxMul: 1, shadowS: null, Idle: emptyBucket(), Walk: emptyBucket() };
+  }
+
+  function playerOutfitKey(type) {
+    return 'out_' + (type | 0);
+  }
+
+  function currentPlayerOutfitType() {
+    if (playerOutfitType != null) return playerOutfitType;
+    if (G.TibiaOutfits) return G.TibiaOutfits.fromSave().type;
+    return 132;
+  }
+
+  function playerTuningRoot() {
+    if (!G.TibiaSprites) return {};
+    const T = G.TibiaSprites.tuningRoot();
+    return T.byLookType || {};
+  }
+
+  function readPlayerSpriteUi() {
+    const type = currentPlayerOutfitType();
+    const key = playerOutfitKey(type);
+    const by = playerTuningRoot()[key] || {};
+    const out = defaultSpritePatch();
+    if (by.scaleMul != null) out.scaleMul = by.scaleMul;
+    if (by.footDx != null) out.footDx = by.footDx;
+    if (by.footDy != null) out.footDy = by.footDy;
+    if (by.shadowRxMul != null) out.shadowRxMul = by.shadowRxMul;
+    if (by.shadowS != null) out.shadowS = by.shadowS;
+    for (const bucket of ['Idle', 'Walk']) {
+      if (by[bucket]) {
+        out[bucket] = Object.assign({}, out[bucket], by[bucket]);
+        if (by[bucket].dir) {
+          out[bucket].dir = Object.create(null);
+          for (const k of Object.keys(by[bucket].dir)) {
+            out[bucket].dir[k] = Object.assign({}, by[bucket].dir[k]);
+          }
+        }
+      }
+    }
+    if (out.shadowS == null) {
+      const meta = G.TIBIA_CREATURES_META && G.TIBIA_CREATURES_META[key];
+      out.shadowS = meta && meta.s != null ? meta.s : 1;
+    }
+    return out;
+  }
+
+  function cleanPlayerSpritePatch(ui, type) {
+    const key = playerOutfitKey(type);
+    const patch = {};
+    if (ui.scaleMul !== 1) patch.scaleMul = ui.scaleMul;
+    if (ui.footDx) patch.footDx = ui.footDx;
+    if (ui.footDy) patch.footDy = ui.footDy;
+    if (ui.shadowRxMul !== 1) patch.shadowRxMul = ui.shadowRxMul;
+    const ext = G.TIBIA_CREATURES_META && G.TIBIA_CREATURES_META[key];
+    if (ui.shadowS != null && ext && ext.s != null && Math.round(ui.shadowS) !== ext.s) patch.shadowS = Math.round(ui.shadowS);
+    for (const bucket of ['Idle', 'Walk']) {
+      const cleaned = cleanBucket(ui[bucket]);
+      if (cleaned) patch[bucket] = cleaned;
+    }
+    return patch;
+  }
+
+  function writePlayerSpriteFromUi(ui) {
+    const type = currentPlayerOutfitType();
+    const patch = cleanPlayerSpritePatch(ui, type);
+    if (!Object.keys(patch).length) {
+      if (G.TibiaSprites) G.TibiaSprites.clearByLookType(playerOutfitKey(type));
+    } else {
+      if (G.TibiaSprites) G.TibiaSprites.setByLookType(playerOutfitKey(type), patch);
+    }
+    paintPreviews();
+  }
+
+  function commitPlayerFootForAnim(anim, footDx, footDy) {
+    const ui = readPlayerSpriteUi();
+    const colKey = String(previewCol4);
+    const entry = (Math.abs(footDx) > 1e-4 || Math.abs(footDy) > 1e-4)
+      ? { footDx, footDy } : null;
+    const buckets = syncAnimBuckets ? ['Idle', 'Walk'] : [anim];
+    for (const name of buckets) {
+      const prev = ui[name] || emptyBucket();
+      const b = Object.assign({}, prev);
+      if (!b.dir) b.dir = Object.create(null);
+      b.dir = Object.assign({}, b.dir);
+      if (entry) b.dir[colKey] = entry;
+      else delete b.dir[colKey];
+      for (const lk of Object.keys(b.dir)) {
+        if (LEGACY_DIR_TO_COL[lk] === previewCol4 && lk !== colKey) delete b.dir[lk];
+      }
+      if (bucketUsesPerDirFoot(b)) {
+        delete b.footDx;
+        delete b.footDy;
+      }
+      ui[name] = b;
+    }
+    writePlayerSpriteFromUi(ui);
   }
 
   function bucketUsesPerDirFoot(b) {
@@ -218,6 +322,10 @@ G.CreatureDevEditor = (() => {
 
   function paintCanvas(cv, anim) {
     if (!cv || !G.TibiaSprites || !G.Sprites) return;
+    if (isPlayerMode) {
+      paintPlayerCanvas(cv, anim);
+      return;
+    }
     const c = currentCreature();
     if (!c) return;
     const ctx = cv.getContext('2d');
@@ -262,6 +370,54 @@ G.CreatureDevEditor = (() => {
     ctx.stroke();
   }
 
+  function paintPlayerCanvas(cv, anim) {
+    if (!cv || !G.TibiaSprites || !G.Sprites) return;
+    const ctx = cv.getContext('2d');
+    const w = cv.width;
+    const h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#1a1d26';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,.06)';
+    for (let x = 0; x < w; x += 16) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y < h; y += 16) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    const footX = w / 2;
+    const footY = h * 0.62;
+    if (pickFootOnCanvas) {
+      ctx.fillStyle = 'rgba(255,210,80,.12)';
+      ctx.fillRect(0, 0, w, h);
+    }
+    drawAxisGuides(ctx, footX, footY, w, h);
+    ctx.strokeStyle = 'rgba(120,200,255,.55)';
+    ctx.beginPath();
+    ctx.moveTo(footX - 14, footY); ctx.lineTo(footX + 14, footY);
+    ctx.moveTo(footX, footY - 10); ctx.lineTo(footX, footY + 4);
+    ctx.stroke();
+    const type = currentPlayerOutfitType();
+    const meta = G.TibiaSprites.frameMetaForDex(99001, anim);
+    if (!meta) return;
+    const frMax = meta && meta.n ? meta.n : 1;
+    const fr = Math.min(previewFrame, frMax - 1);
+    const look = G.TibiaOutfits.fromSave();
+    look.type = type;
+    G.TibiaSprites.drawCreatureFrame(ctx, 99001, footX, footY, PREVIEW_SCALE, anim, fr, dir8ForPreview(), { outfitUi: true });
+    G.Sprites.drawShadow(ctx, 99001, footX, footY, PREVIEW_SCALE);
+    const d4 = DIR4_COLS[previewCol4];
+    ctx.fillStyle = 'rgba(255,255,255,.6)';
+    ctx.font = '11px monospace';
+    ctx.fillText(`${anim} · f${fr} · ${d4.label}/${d4.pair} col${previewCol4}`, 6, 14);
+    ctx.fillStyle = 'rgba(0,0,0,.45)';
+    ctx.beginPath();
+    ctx.ellipse(footX, footY, 10, 4, 0, 0, 6.2832);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180,230,255,.7)';
+    ctx.stroke();
+  }
+
   function canvasPointerPos(cv, e) {
     const rect = cv.getBoundingClientRect();
     const scaleX = cv.width / rect.width;
@@ -270,6 +426,7 @@ G.CreatureDevEditor = (() => {
   }
 
   function previewPlacement(cv, anim) {
+    if (isPlayerMode) return previewPlayerPlacement(cv, anim);
     const c = currentCreature();
     if (!c || !G.TibiaSprites.creatureDrawPlacement) return null;
     const foot = previewFootXY(cv);
@@ -282,8 +439,31 @@ G.CreatureDevEditor = (() => {
     return { pl, meta, fr };
   }
 
+  function previewPlayerPlacement(cv, anim) {
+    if (!G.TibiaSprites || !G.TibiaSprites.creatureDrawPlacement) return null;
+    const foot = previewFootXY(cv);
+    const type = currentPlayerOutfitType();
+    const meta = G.TibiaSprites.frameMetaForDex(99001, anim);
+    const frMax = meta && meta.n ? meta.n : 1;
+    const fr = Math.min(previewFrame, frMax - 1);
+    const pl = G.TibiaSprites.creatureDrawPlacement(
+      99001, foot.x, foot.y, PREVIEW_SCALE, anim, fr, dir8ForPreview());
+    if (!pl || pl.k < 1e-6) return null;
+    return { pl, meta, fr };
+  }
+
   function hitTestSprite(cv, anim, cx, cy) {
+    if (isPlayerMode) return hitTestPlayerSprite(cv, anim, cx, cy);
     const pack = previewPlacement(cv, anim);
+    if (!pack) return false;
+    const { pl, meta } = pack;
+    const dw = meta.w * pl.k;
+    const dh = meta.h * pl.k;
+    return cx >= pl.dx && cx <= pl.dx + dw && cy >= pl.dy && cy <= pl.dy + dh;
+  }
+
+  function hitTestPlayerSprite(cv, anim, cx, cy) {
+    const pack = previewPlayerPlacement(cv, anim);
     if (!pack) return false;
     const { pl, meta } = pack;
     const dw = meta.w * pl.k;
@@ -495,7 +675,32 @@ G.CreatureDevEditor = (() => {
   }
 
   function refreshSpritePanel(repaint = true) {
+    if (isPlayerMode) {
+      refreshPlayerSpritePanel(repaint);
+      return;
+    }
     const ui = readSpriteUi();
+    let bucket;
+    if (syncAnimBuckets) {
+      const i = ui.Idle || emptyBucket();
+      const w = ui.Walk || emptyBucket();
+      const same = i.scaleMul === w.scaleMul;
+      bucket = i;
+      const hint = $('cdev-bucket-hint');
+      if (hint) hint.textContent = same ? '' : '(Idle y Walk difieren en escala; Idle + Walk unifica al mover)';
+    } else bucket = ui[animBucket] || emptyBucket();
+    const foot = footForDirInBucket(bucket, previewCol4);
+    setSlider('cdev-scale', bucket.scaleMul, v => v.toFixed(2));
+    setSlider('cdev-foot-dx', foot.footDx, v => v.toFixed(1));
+    setSlider('cdev-foot-dy', foot.footDy, v => v.toFixed(1));
+    setSlider('cdev-shadow-mul', ui.shadowRxMul, v => v.toFixed(2));
+    setSlider('cdev-shadow-s', ui.shadowS != null ? ui.shadowS : 1, v => String(Math.round(v)));
+    updateDirChipState();
+    if (repaint) paintPreviews();
+  }
+
+  function refreshPlayerSpritePanel(repaint = true) {
+    const ui = readPlayerSpriteUi();
     let bucket;
     if (syncAnimBuckets) {
       const i = ui.Idle || emptyBucket();
@@ -574,7 +779,39 @@ G.CreatureDevEditor = (() => {
   }
 
   function collectSpriteUi() {
+    if (isPlayerMode) return collectPlayerSpriteUi();
     const ui = readSpriteUi();
+    const scaleMul = parseFloat($('cdev-scale').value);
+    const fdx = parseFloat($('cdev-foot-dx').value);
+    const fdy = parseFloat($('cdev-foot-dy').value);
+    const dirKey = String(previewCol4);
+    const dirEntry = (Math.abs(fdx) > 1e-4 || Math.abs(fdy) > 1e-4)
+      ? { footDx: fdx, footDy: fdy } : null;
+    for (const name of activeAnimBuckets()) {
+      const prev = ui[name] || emptyBucket();
+      const b = Object.assign({}, prev, { scaleMul });
+      if (!b.dir) b.dir = Object.create(null);
+      b.dir = Object.assign({}, b.dir);
+      if (dirEntry) b.dir[dirKey] = dirEntry;
+      else delete b.dir[dirKey];
+      for (const lk of Object.keys(b.dir)) {
+        if (LEGACY_DIR_TO_COL[lk] === previewCol4 && lk !== dirKey) delete b.dir[lk];
+      }
+      if (bucketUsesPerDirFoot(b)) {
+        delete b.footDx;
+        delete b.footDy;
+      }
+      ui[name] = b;
+    }
+    ui.shadowRxMul = parseFloat($('cdev-shadow-mul').value);
+    ui.shadowS = Math.round(parseFloat($('cdev-shadow-s').value));
+    const hint = $('cdev-bucket-hint');
+    if (hint && syncAnimBuckets) hint.textContent = '';
+    return ui;
+  }
+
+  function collectPlayerSpriteUi() {
+    const ui = readPlayerSpriteUi();
     const scaleMul = parseFloat($('cdev-scale').value);
     const fdx = parseFloat($('cdev-foot-dx').value);
     const fdy = parseFloat($('cdev-foot-dy').value);
@@ -650,6 +887,32 @@ G.CreatureDevEditor = (() => {
     });
   }
 
+  function renderOutfitList() {
+    const list = $('cdev-player-outfit');
+    if (!list) return;
+    list.innerHTML = PLAYER_OUTFITS.map(t => {
+      const cat = G.TibiaOutfits && G.TibiaOutfits.meta(t);
+      const name = cat ? (G.I18n && G.I18n.lang === 'es' ? cat.nameEs : cat.name) : `Outfit ${t}`;
+      return `<button type="button" class="chip" data-cdev-outfit="${t}" style="width:100%;text-align:left;margin:2px 0">${name}<small style="opacity:.6;display:block">${t}</small></button>`;
+    }).join('');
+    list.querySelectorAll('[data-cdev-outfit]').forEach(btn => {
+      btn.onclick = () => selectOutfit(+btn.dataset.cdevOutfit);
+    });
+  }
+
+  function selectOutfit(type) {
+    playerOutfitType = type;
+    const cat = G.TibiaOutfits && G.TibiaOutfits.meta(playerOutfitType);
+    const name = cat ? (G.I18n && G.I18n.lang === 'es' ? cat.nameEs : cat.name) : `Outfit ${type}`;
+    $('cdev-title').textContent = name;
+    $('cdev-legacy').textContent = `Outfit ${type}`;
+    $('cdev-player-outfit').querySelectorAll('[data-cdev-outfit]').forEach(btn => {
+      btn.classList.toggle('on', +btn.dataset.cdevOutfit === type);
+    });
+    refreshSpritePanel();
+    startPreviewLoop();
+  }
+
   function exportPayload() {
     const tuning = G.TibiaSprites && G.TibiaSprites.tuningStoreFromRoot();
     const creatureOverrides = G.CreatureDevOverrides
@@ -688,11 +951,22 @@ G.CreatureDevEditor = (() => {
   }
 
   function resetSprite() {
+    if (isPlayerMode) {
+      resetPlayerSprite();
+      return;
+    }
     const c = currentCreature();
     const lt = lookTypeForCreature(c);
     if (lt != null && G.TibiaSprites) G.TibiaSprites.clearByLookType(lt);
     refreshSpritePanel();
     G.UI.toast('Sprite restaurado (meta + tuning global)', 2);
+  }
+
+  function resetPlayerSprite() {
+    const type = currentPlayerOutfitType();
+    if (G.TibiaSprites) G.TibiaSprites.clearByLookType(playerOutfitKey(type));
+    refreshSpritePanel();
+    G.UI.toast('Sprite jugador restaurado', 2);
   }
 
   function resetGameplay() {
@@ -724,7 +998,12 @@ G.CreatureDevEditor = (() => {
 </style>
 <div class="cdev-grid">
   <div>
+    <div class="row wrap" style="gap:6px;margin-bottom:6px">
+      <button type="button" class="chip on" id="cdev-mode-creature" data-cdev-mode="creature">Criaturas</button>
+      <button type="button" class="chip" id="cdev-mode-player" data-cdev-mode="player">Jugador</button>
+    </div>
     <input id="cdev-filter" class="input" placeholder="Buscar criatura…" style="width:100%;margin-bottom:6px">
+    <div id="cdev-player-outfit" class="hidden" style="margin-bottom:6px;max-height:62vh;overflow:auto"></div>
     <div id="cdev-list" style="max-height:62vh;overflow:auto"></div>
   </div>
   <div>
@@ -825,6 +1104,36 @@ G.CreatureDevEditor = (() => {
       previewFrame = 0;
       if (walkPhase) startPreviewLoop();
     };
+    root.querySelectorAll('[data-cdev-mode]').forEach(btn => {
+      btn.onclick = () => {
+        root.querySelectorAll('[data-cdev-mode]').forEach(b => b.classList.remove('on'));
+        btn.classList.add('on');
+        const mode = btn.dataset.cdevMode;
+        isPlayerMode = mode === 'player';
+        $('cdev-filter').classList.toggle('hidden', isPlayerMode);
+        $('cdev-list').classList.toggle('hidden', isPlayerMode);
+        $('cdev-player-outfit').classList.toggle('hidden', !isPlayerMode);
+        $('cdev-panel-game').classList.add('hidden');
+        $('cdev-tabs').querySelector('[data-cdev-tab="sprite"]').classList.add('on');
+        $('cdev-tabs').querySelector('[data-cdev-tab="game"]').classList.remove('on');
+        $('cdev-panel-sprite').classList.remove('hidden');
+        if (isPlayerMode) {
+          creatureId = null;
+          renderOutfitList();
+          if (playerOutfitType == null) {
+            playerOutfitType = PLAYER_OUTFITS[0];
+          }
+          selectOutfit(playerOutfitType);
+        } else {
+          creatureId = null;
+          renderList($('cdev-filter').value);
+          const first = creatures()[0];
+          if (first) selectCreature(first.id);
+        }
+        refreshSpritePanel();
+        startPreviewLoop();
+      };
+    });
     root.querySelectorAll('[data-cdev-tab]').forEach(btn => {
       btn.onclick = () => {
         root.querySelectorAll('[data-cdev-tab]').forEach(b => b.classList.remove('on'));
@@ -842,10 +1151,14 @@ G.CreatureDevEditor = (() => {
       'cdev-shadow-s': v => String(Math.round(v))
     };
     for (const id of Object.keys(sliderFmt)) {
-      bindSlider(id, sliderFmt[id], () => writeSpriteFromUi(collectSpriteUi()));
+      bindSlider(id, sliderFmt[id], () => {
+        if (isPlayerMode) writePlayerSpriteFromUi(collectPlayerSpriteUi());
+        else writeSpriteFromUi(collectSpriteUi());
+      });
     }
     $('cdev-save-sprite').onclick = () => {
-      writeSpriteFromUi(collectSpriteUi());
+      if (isPlayerMode) writePlayerSpriteFromUi(collectPlayerSpriteUi());
+      else writeSpriteFromUi(collectSpriteUi());
       G.UI.toast('Sprite guardado (aplica en index y dev)', 2);
     };
     $('cdev-reset-sprite').onclick = resetSprite;
@@ -877,9 +1190,13 @@ G.CreatureDevEditor = (() => {
     else {
       renderList($('cdev-filter') && $('cdev-filter').value);
       if ($('cdev-dir-row') && !$('cdev-dir-row').children.length) renderDirChips();
-      refreshSpritePanel();
-      refreshGameplayPanel();
-      startPreviewLoop();
+      const modeBtn = isPlayerMode ? $('cdev-mode-player') : $('cdev-mode-creature');
+      if (modeBtn) modeBtn.click();
+      else {
+        refreshSpritePanel();
+        refreshGameplayPanel();
+        startPreviewLoop();
+      }
     }
   }
 

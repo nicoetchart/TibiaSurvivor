@@ -2,6 +2,10 @@
  *   new  · chg  · fix  — cada línea [es, en]
  */
 G.CHANGELOG = [
+  { d: '2026-12-10', title: ['Herramientas', 'Tools'], new: [
+    ['Creature lab: modo jugador para afinar sprite de outfit (out_*) con las mismas herramientas Idle/Walk.',
+     'Creature lab: player mode to tune outfit sprites (out_*) with the same Idle/Walk tools.'],
+  ] },
   { d: '2026-11-29', title: ['Sprites', 'Sprites'], chg: [
     ['Creature lab publicado: 137 tuning por lookType en repo y 67 overrides de gameplay para todos los jugadores.',
      'Published Creature lab: 137 per-lookType tunings in repo and 67 gameplay overrides for all players.'],
